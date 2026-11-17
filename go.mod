@@ -33,6 +33,8 @@ require (
 	github.com/synadia-io/orbit.go/counters v0.1.3
 	github.com/synadia-io/orbit.go/jetstreamext v0.4.0
 	github.com/synadia-io/orbit.go/natsext v0.1.4
+	github.com/synadia-io/orbit.go/ntf v0.0.6
+	github.com/synadia-io/orbit.go/ntf-client v0.0.5
 	github.com/tylertreat/hdrhistogram-writer v0.0.0-20210816161836-2e440612a39f
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
@@ -88,6 +90,7 @@ require (
 	github.com/prometheus/common v0.74.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	golang.org/x/exp v0.0.0-20261117202309-7a49493bfd90 // indirect
