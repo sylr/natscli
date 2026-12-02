@@ -515,7 +515,7 @@ func TestStreamGaps(t *testing.T) {
 
 		output := string(runNatsCli(t, fmt.Sprintf("--server='%s' stream gaps %s --force", srv.ClientURL(), name)))
 		if !expectMatchLine(t, output, `No deleted messages in `+name) {
-			t.Errorf("Unexecpted output :%s", output)
+			t.Errorf("Unexpected output :%s", output)
 		}
 		return nil
 	})
@@ -538,7 +538,7 @@ func TestStreamStepDown(t *testing.T) {
 
 		output := string(runNatsCli(t, fmt.Sprintf("--server='%s' stream cluster step-down %s", servers[0].ClientURL(), name)))
 		if !expectMatchLine(t, output, `New leader elected "s\d"`) {
-			t.Errorf("Unexecpted output :%s", output)
+			t.Errorf("Unexpected output :%s", output)
 		}
 
 		return nil
@@ -554,7 +554,7 @@ func TestStreamBalance(t *testing.T) {
 
 		output := string(runNatsCli(t, fmt.Sprintf("--server='%s' stream cluster balance", servers[0].ClientURL())))
 		if !expectMatchLine(t, output, `Balanced \d streams`) {
-			t.Errorf("Unexecpted output :%s", output)
+			t.Errorf("Unexpected output :%s", output)
 		}
 
 		return nil
@@ -567,7 +567,7 @@ func TestStreamPeerRemove(t *testing.T) {
 
 		output := string(runNatsCli(t, fmt.Sprintf("--server='%s' stream cluster peer-remove %s %s --force", servers[0].ClientURL(), name, servers[0])))
 		if !expectMatchLine(t, output, `Removing peer "s1"`) || !expectMatchLine(t, output, `Requested removal of peer "s1"`) {
-			t.Errorf("Unexecpted output :%s", output)
+			t.Errorf("Unexpected output :%s", output)
 		}
 
 		return nil
