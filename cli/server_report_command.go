@@ -1568,7 +1568,7 @@ func (c *SrvReportCmd) getConnz(limit int, nc *nats.Conn) (connzList, error) {
 	}
 
 	for _, conn := range result {
-		if conn.Data.Offset+conn.Data.Limit < conn.Data.Total {
+		if c.archivePath == "" && conn.Data.Offset+conn.Data.Limit < conn.Data.Total {
 			more = true
 		}
 	}
@@ -1591,7 +1591,7 @@ func (c *SrvReportCmd) getConnz(limit int, nc *nats.Conn) (connzList, error) {
 			fmt.Print(".")
 		}
 
-		offset += 1025
+		offset += connzOpts.Limit
 		connzOpts.Offset = offset
 
 		responses, err := src.Connz(server.ConnzEventOptions{
