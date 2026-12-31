@@ -159,7 +159,7 @@ func configureAuthAccountCommand(auth commandHost) {
 	cmdAddTags(add, "scope:system", "impact:rw")
 	addArg(add, "account", "Unique name for this Account", false, "string")
 	add.Flags().StringVar(&c.operatorName, "operator", "", "Operator to add the account to")
-	add.Flags().StringVar(&c.signingKey, "key", "", "The public key to use when signing the user")
+	add.Flags().StringVar(&c.signingKey, "key", "", "The operator signing key to sign the account with")
 	addCreateFlags(add, false)
 	add.Flags().BoolVar(&c.defaults, "defaults", false, "Accept default values without prompting")
 
@@ -1149,14 +1149,6 @@ func (c *authAccountCommand) addAction(cmd *cobra.Command, args []string) error 
 	acct, err := operator.Accounts().Add(c.accountName)
 	if err != nil {
 		return err
-	}
-
-	if c.signingKey != "" {
-		_, key, err := au.SelectSigningKey(acct, c.signingKey, false)
-		if err != nil {
-			return err
-		}
-		c.signingKey = key
 	}
 
 	if c.signingKey != "" {
