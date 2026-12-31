@@ -75,13 +75,14 @@ type backupCmd struct {
 	keyFile             string
 	values              []string
 	showProgress        bool
+	maxCount            uint64
 }
 
 func configureBackupCommand(app commandHost) {
 	c := &backupCmd{}
 
 	bk := addCommand(app, "backup", "Backup, restore, inspect and edit JetStream streams")
-	bk.Long = `Backups are taken over the NATS network into a directory. The edit, info, validate and lookup commands work on that directory and support only backups taken from NATS Server 2.15 or newer.`
+	bk.Long = `Backups are taken over the NATS network into a directory. The edit, extract, info, validate and lookup commands work on that directory and support only backups taken from NATS Server 2.15 or newer.`
 	addCheat("backup", bk)
 
 	c.streamBackupCommand(bk, "stream")
@@ -96,35 +97,25 @@ func configureBackupCommand(app commandHost) {
 	cmdAddTags(edit, "scope:user", "impact:ro")
 	addArg(edit, "source", "The directory holding the backup to edit", true, "path")
 	addArg(edit, "target", "Directory to create the edited backup in", true, "string")
-	edit.Flags().StringArrayVar(&c.subjects, "subject", nil, "Keep messages matching a subject pattern")
-	flagPlaceholder(edit, "subject", "PATTERN")
-	edit.Flags().StringArrayVar(&c.excludeSubjects, "exclude-subject", nil, "Drop messages matching a subject pattern")
-	flagPlaceholder(edit, "exclude-subject", "PATTERN")
-	edit.Flags().StringVar(&c.after, "after", "", "Keep messages stored at or after an RFC3339 time or a duration like 2h")
-	flagPlaceholder(edit, "after", "TIME")
-	edit.Flags().StringVar(&c.before, "before", "", "Keep messages stored before an RFC3339 time or a duration like 2h")
-	flagPlaceholder(edit, "before", "TIME")
-	edit.Flags().Uint64Var(&c.firstSeq, "first-seq", 0, "Keep messages with this sequence or higher")
-	flagPlaceholder(edit, "first-seq", "N")
-	edit.Flags().Uint64Var(&c.lastSeq, "last-seq", 0, "Keep messages with this sequence or lower")
-	flagPlaceholder(edit, "last-seq", "N")
-	edit.Flags().StringArrayVar(&c.headers, "header", nil, "Keep messages carrying a header, as NAME or NAME:VALUE")
-	flagPlaceholder(edit, "header", "NAME[:VALUE]")
-	edit.Flags().StringArrayVar(&c.excludeHeaders, "exclude-header", nil, "Drop messages carrying a header")
-	flagPlaceholder(edit, "exclude-header", "NAME")
-	edit.Flags().StringArrayVar(&c.payloadMatch, "payload-match", nil, "Keep messages whose payload matches a regular expression")
-	flagPlaceholder(edit, "payload-match", "REGEX")
-	edit.Flags().StringArrayVar(&c.excludePayloadMatch, "exclude-payload-match", nil, "Drop messages whose payload matches a regular expression")
-	flagPlaceholder(edit, "exclude-payload-match", "REGEX")
-	edit.Flags().IntVar(&c.lastPerSubject, "last-per-subject", 0, "Keep only the newest N messages of every subject")
-	flagPlaceholder(edit, "last-per-subject", "N")
-	edit.Flags().BoolVar(&c.kvCompact, "kv-compact", false, "Keep the latest revision of each key and drop deleted keys. KV backups only, exclusive with --last-per-subject")
+	c.filterFlags(edit)
 	edit.Flags().BoolVar(&c.renumber, "renumber", false, "Number the kept messages from 1 and drop all consumers")
 	edit.Flags().BoolVar(&c.dryRun, "dry-run", false, "Only shows what the edit would do, does not write the target")
 	edit.Flags().BoolVar(&c.obfuscate, "obfuscate", false, "Replace names and subjects with keyed hashes and message bodies with zeros of the same length. Keeps counter stream values. Writes the key file beside the target")
 	edit.Flags().StringVar(&c.obfuscationKey, "obfuscation-key", "", "Reuse the secret and mappings from an earlier key file")
 	flagPlaceholder(edit, "obfuscation-key", "FILE")
 	negatableBoolVar(edit, &c.showProgress, "progress", true, "Enables or disables progress reporting")
+
+	extract := addCommand(bk, "extract", "Writes the messages of a stream backup to JSON files")
+	extract.Long = "Writes one <seq>.json file per message in the same format as nats stream get --json"
+	extract.RunE = c.extractAction
+	cmdAddTags(extract, "scope:user", "impact:ro")
+	addArg(extract, "source", "The directory holding the backup to extract from", true, "path")
+	addArg(extract, "target", "Directory to write the messages to", true, "string")
+	extract.Flags().Uint64Var(&c.maxCount, "max-count", 0, "Extract at most this many messages")
+	flagPlaceholder(extract, "max-count", "N")
+	_ = extract.MarkFlagRequired("max-count")
+	c.filterFlags(extract)
+	negatableBoolVar(extract, &c.showProgress, "progress", true, "Enables or disables progress reporting")
 
 	info := addCommand(bk, "info", "Stream backup information")
 	info.RunE = c.infoAction
@@ -145,6 +136,39 @@ func configureBackupCommand(app commandHost) {
 	cmdAddTags(lookup, "scope:user", "impact:ro")
 	addArg(lookup, "keyfile", "The key file written beside an obfuscated backup", true, "path")
 	addArgCumulative(lookup, "value", "Obfuscated values to look up, subjects are looked up token by token", true, "string")
+}
+
+func (c *backupCmd) filterFlags(cmd *cobra.Command) {
+	cmd.Flags().StringArrayVar(&c.subjects, "subject", nil, "Keep messages matching a subject pattern")
+	flagPlaceholder(cmd, "subject", "PATTERN")
+	cmd.Flags().StringArrayVar(&c.excludeSubjects, "exclude-subject", nil, "Drop messages matching a subject pattern")
+	flagPlaceholder(cmd, "exclude-subject", "PATTERN")
+	cmd.Flags().StringVar(&c.after, "after", "", "Keep messages stored at or after an RFC3339 time or a duration like 2h")
+	flagPlaceholder(cmd, "after", "TIME")
+	cmd.Flags().StringVar(&c.before, "before", "", "Keep messages stored before an RFC3339 time or a duration like 2h")
+	flagPlaceholder(cmd, "before", "TIME")
+	cmd.Flags().Uint64Var(&c.firstSeq, "first-seq", 0, "Keep messages with this sequence or higher")
+	flagPlaceholder(cmd, "first-seq", "N")
+	cmd.Flags().Uint64Var(&c.lastSeq, "last-seq", 0, "Keep messages with this sequence or lower")
+	flagPlaceholder(cmd, "last-seq", "N")
+	cmd.Flags().StringArrayVar(&c.headers, "header", nil, "Keep messages carrying a header, as NAME or NAME:VALUE")
+	flagPlaceholder(cmd, "header", "NAME[:VALUE]")
+	cmd.Flags().StringArrayVar(&c.excludeHeaders, "exclude-header", nil, "Drop messages carrying a header")
+	flagPlaceholder(cmd, "exclude-header", "NAME")
+	cmd.Flags().StringArrayVar(&c.payloadMatch, "payload-match", nil, "Keep messages whose payload matches a regular expression")
+	flagPlaceholder(cmd, "payload-match", "REGEX")
+	cmd.Flags().StringArrayVar(&c.excludePayloadMatch, "exclude-payload-match", nil, "Drop messages whose payload matches a regular expression")
+	flagPlaceholder(cmd, "exclude-payload-match", "REGEX")
+	cmd.Flags().IntVar(&c.lastPerSubject, "last-per-subject", 0, "Keep only the newest N messages of every subject")
+	flagPlaceholder(cmd, "last-per-subject", "N")
+	cmd.Flags().BoolVar(&c.kvCompact, "kv-compact", false, "Keep the latest revision of each key and drop deleted keys. KV backups only, exclusive with --last-per-subject")
+}
+
+// setFilterFlagsState records which of the flags registered by filterFlags the user set.
+func (c *backupCmd) setFilterFlagsState(cmd *cobra.Command) {
+	c.firstSeqSet = cmd.Flags().Changed("first-seq")
+	c.lastSeqSet = cmd.Flags().Changed("last-seq")
+	c.lastPerSubjectSet = cmd.Flags().Changed("last-per-subject")
 }
 
 func (c *backupCmd) streamBackupCommand(parent *cobra.Command, name string) *cobra.Command {
@@ -692,9 +716,7 @@ func (c *backupCmd) editAction(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	c.target = args[1]
-	c.firstSeqSet = cmd.Flags().Changed("first-seq")
-	c.lastSeqSet = cmd.Flags().Changed("last-seq")
-	c.lastPerSubjectSet = cmd.Flags().Changed("last-per-subject")
+	c.setFilterFlagsState(cmd)
 
 	opts, err := c.editOptions()
 	if err != nil {
@@ -711,6 +733,80 @@ func (c *backupCmd) editAction(cmd *cobra.Command, args []string) error {
 
 	c.showEditResult(res)
 
+	return nil
+}
+
+func (c *backupCmd) extractAction(cmd *cobra.Command, args []string) error {
+	if err := newExistingDirValue(&c.source).Set(args[0]); err != nil {
+		return err
+	}
+	c.target = args[1]
+	c.setFilterFlagsState(cmd)
+
+	if c.maxCount == 0 {
+		return errors.New("--max-count must be at least 1")
+	}
+	opts, err := c.editOptions()
+	if err != nil {
+		return err
+	}
+
+	if err := c.checkExtractTarget(); err != nil {
+		return err
+	}
+
+	cb, finish := c.readProgress("Extracting")
+	opts = append(opts, backup.EditNotify(cb))
+
+	errMaxCount := errors.New("max count reached")
+	var written uint64
+	err = backup.Extract(ctx, c.source, func(msg *api.StoredMsg) error {
+		if written == c.maxCount {
+			return errMaxCount
+		}
+		if written == 0 {
+			if err := os.MkdirAll(c.target, 0700); err != nil {
+				return err
+			}
+		}
+		jm, err := json.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(c.target, fmt.Sprintf("%d.json", msg.Sequence)), jm, 0600); err != nil {
+			return err
+		}
+		written++
+		return nil
+	}, opts...)
+	finish()
+
+	truncated := errors.Is(err, errMaxCount)
+	if err != nil && !truncated {
+		return err
+	}
+	if err := os.MkdirAll(c.target, 0700); err != nil {
+		return err
+	}
+
+	fmt.Printf("Extracted %s messages to %s\n", f(written), c.target)
+	if truncated {
+		fmt.Printf("Stopped at --max-count %s, more messages match\n", f(c.maxCount))
+	}
+
+	return nil
+}
+
+func (c *backupCmd) checkExtractTarget() error {
+	entries, err := os.ReadDir(c.target)
+	switch {
+	case os.IsNotExist(err):
+		return nil
+	case err != nil:
+		return err
+	case len(entries) > 0:
+		return fmt.Errorf("target %s is not empty", c.target)
+	}
 	return nil
 }
 
