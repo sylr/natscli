@@ -70,6 +70,7 @@ type SrvRequestCmd struct {
 	nc *nats.Conn
 
 	jsServerOnly         bool
+	jsMetaOnly           bool
 	leafRemotesConnected bool
 	jsEnabled            bool
 
@@ -150,6 +151,7 @@ func configureServerRequestCommand(srv *cobra.Command) {
 	addArg(healthz, "wait", "Wait for a certain number of responses", false, "uint")
 	healthz.Flags().BoolVarP(&c.jsEnabled, "js-enabled", "J", false, "Checks that JetStream should be enabled on all servers")
 	healthz.Flags().BoolVarP(&c.jsServerOnly, "server-only", "S", false, "Restricts the health check to the JetStream server only, do not check streams and consumers")
+	healthz.Flags().BoolVar(&c.jsMetaOnly, "meta-only", false, "Restricts the health check to the JetStream meta group only")
 	healthz.Flags().BoolVar(&c.leafRemotesConnected, "leaf-remotes-connected", false, "Checks that all enabled Leafnode remotes are connected")
 	healthz.Flags().StringVar(&c.account, "account", "", "Check only a specific Account")
 	healthz.Flags().StringVar(&c.stream, "stream", "", "Check only a specific Stream")
@@ -499,6 +501,7 @@ func (c *SrvRequestCmd) healthz(_ *cobra.Command, args []string) error {
 	responses, err := src.Healthz(zmonitor.HealthzOptionsV1{
 		JSEnabledOnly:        c.jsEnabled,
 		JSServerOnly:         c.jsServerOnly,
+		JSMetaOnly:           c.jsMetaOnly,
 		LeafRemotesConnected: c.leafRemotesConnected,
 		Details:              c.includeDetails,
 		Account:              c.account,

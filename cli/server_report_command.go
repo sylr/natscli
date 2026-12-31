@@ -60,6 +60,7 @@ type SrvReportCmd struct {
 	gatewayName             string
 	jsEnabled               bool
 	jsServerOnly            bool
+	jsMetaOnly              bool
 	leafRemotesConnected    bool
 	stream                  string
 	consumer                string
@@ -149,6 +150,7 @@ func configureServerReportCommand(srv *cobra.Command) {
 	addArg(health, "limit", "Limit the responses to a certain amount of servers", false, "int")
 	health.Flags().BoolVarP(&c.jsEnabled, "js-enabled", "J", false, "Checks that JetStream should be enabled on all servers")
 	health.Flags().BoolVarP(&c.jsServerOnly, "server-only", "S", false, "Restricts the health check to the JetStream server only, do not check streams and consumers")
+	health.Flags().BoolVar(&c.jsMetaOnly, "meta-only", false, "Restricts the health check to the JetStream meta group only")
 	health.Flags().BoolVar(&c.leafRemotesConnected, "leaf-remotes-connected", false, "Checks that all enabled Leafnode remotes are connected")
 	health.Flags().StringVar(&c.account, "account", "", "Check only a specific Account")
 	health.Flags().StringVar(&c.stream, "stream", "", "Check only a specific Stream")
@@ -380,6 +382,7 @@ func (c *SrvReportCmd) reportHealth(_ *cobra.Command, args []string) error {
 	responses, err := src.Healthz(zmonitor.HealthzOptionsV1{
 		JSEnabledOnly:        c.jsEnabled,
 		JSServerOnly:         c.jsServerOnly,
+		JSMetaOnly:           c.jsMetaOnly,
 		LeafRemotesConnected: c.leafRemotesConnected,
 		Account:              c.account,
 		Stream:               c.stream,
