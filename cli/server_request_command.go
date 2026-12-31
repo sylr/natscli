@@ -403,7 +403,7 @@ func (c *SrvRequestCmd) profilez(_ *cobra.Command, args []string) error {
 	}
 
 	if len(responses) == 0 && c.archivePath != "" {
-		fmt.Fprintf(os.Stderr, "no captured profiles matched %q at level %d in %s; audit gather typically captures goroutine at level 1 and 2\n", c.profileName, c.profileDebug, c.archivePath)
+		fmt.Fprintf(os.Stderr, "no captured profiles matched %q at level %d in %s\n", c.profileName, c.profileDebug, c.archivePath)
 	}
 
 	prefix := fmt.Sprintf("%s-%s-", c.profileName, time.Now().Format("20060102-150405"))
