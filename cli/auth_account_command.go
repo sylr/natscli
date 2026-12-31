@@ -179,7 +179,8 @@ func configureAuthAccountCommand(auth commandHost) {
 	edit.Flags().StringVar(&c.operatorName, "operator", "", "Operator to add the account to")
 	addCreateFlags(edit, false)
 
-	ls := addCommand(acct, "ls", "List Accounts")
+	ls := addCommand(acct, "list", "List Accounts")
+	ls.Aliases = []string{"ls"}
 	ls.RunE = c.lsAction
 	cmdAddTags(ls, "scope:system", "impact:ro")
 	addArg(ls, "operator", "Operator to act on", false, "string")
@@ -242,8 +243,8 @@ func configureAuthAccountCommand(auth commandHost) {
 	impEdit.Flags().BoolVar(&c.allowTrace, "traceable", false, "Enable tracing messages across Stream imports")
 	impEdit.Flags().StringVar(&c.operatorName, "operator", "", "Operator hosting the account")
 
-	impLs := addCommand(imports, "ls", "List Imports")
-	impLs.Aliases = []string{"list"}
+	impLs := addCommand(imports, "list", "List Imports")
+	impLs.Aliases = []string{"ls"}
 	impLs.RunE = c.importLsAction
 	cmdAddTags(impLs, "scope:system", "impact:ro")
 	addArg(impLs, "account", "Account to act on", false, "string")
@@ -303,8 +304,8 @@ func configureAuthAccountCommand(auth commandHost) {
 	expEdit.Flags().UintVar(&c.tokenPosition, "token-position", 0, "The position to use for the Account name")
 	negatableBoolVar(expEdit, &c.advertise, "advertise", false, "Advertise the Export")
 
-	expLs := addCommand(exports, "ls", "List Exports")
-	expLs.Aliases = []string{"list"}
+	expLs := addCommand(exports, "list", "List Exports")
+	expLs.Aliases = []string{"ls"}
 	expLs.RunE = c.exportLsAction
 	cmdAddTags(expLs, "scope:system", "impact:ro")
 	addArg(expLs, "account", "Account to act on", false, "string")
@@ -356,8 +357,8 @@ func configureAuthAccountCommand(auth commandHost) {
 	skInfo.Flags().StringVar(&c.operatorName, "operator", "", "Operator to act on")
 	skInfo.Flags().BoolVarP(&c.json, "json", "j", false, "Produce JSON output")
 
-	skls := addCommand(sk, "ls", "List Signing Keys")
-	skls.Aliases = []string{"list"}
+	skls := addCommand(sk, "list", "List Signing Keys")
+	skls.Aliases = []string{"ls"}
 	skls.RunE = c.skListAction
 	cmdAddTags(skls, "scope:system", "impact:ro")
 	addArg(skls, "account", "Account to act on", false, "string")
@@ -386,8 +387,8 @@ func configureAuthAccountCommand(auth commandHost) {
 	mappingsaAdd.Flags().StringVar(&c.operatorName, "operator", "", "Operator to act on")
 	mappingsaAdd.Flags().Var(newExistingFileValue(&c.inputFile), "config", "json or yaml file to read configuration from")
 
-	mappingsls := addCommand(mappings, "ls", "List mappings")
-	mappingsls.Aliases = []string{"list"}
+	mappingsls := addCommand(mappings, "list", "List mappings")
+	mappingsls.Aliases = []string{"ls"}
 	mappingsls.RunE = c.mappingListAction
 	cmdAddTags(mappingsls, "scope:system", "impact:ro")
 	addArg(mappingsls, "account", "Account to list the mappings from", false, "string")
