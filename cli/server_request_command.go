@@ -25,6 +25,7 @@ import (
 	"github.com/nats-io/jsm.go/serverdata"
 	"github.com/nats-io/natscli/options"
 
+	"github.com/nats-io/jsm.go/api/server/zmonitor"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 
@@ -457,17 +458,14 @@ func (c *SrvRequestCmd) healthz(_ *cobra.Command, args []string) error {
 	}
 	defer src.Close()
 
-	responses, err := src.Healthz(server.HealthzEventOptions{
-		HealthzOptions: server.HealthzOptions{
-			JSEnabledOnly: c.jsEnabled,
-			JSServerOnly:  c.jsServerOnly,
-			Details:       c.includeDetails,
-			Account:       c.account,
-			Stream:        c.stream,
-			Consumer:      c.consumer,
-		},
-		EventFilterOptions: c.reqFilter(),
-	})
+	responses, err := src.Healthz(zmonitor.HealthzOptionsV1{
+		JSEnabledOnly: c.jsEnabled,
+		JSServerOnly:  c.jsServerOnly,
+		Details:       c.includeDetails,
+		Account:       c.account,
+		Stream:        c.stream,
+		Consumer:      c.consumer,
+	}, c.reqFilter())
 	if err != nil {
 		return err
 	}
