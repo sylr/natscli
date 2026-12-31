@@ -125,8 +125,6 @@ func (c *ConsumerCheckCmd) consumerCheck(_ *cobra.Command, _ []string) error {
 			}
 		}
 	} else {
-		domain := opts().Config.JSDomain()
-
 		if c.archivePath == "" {
 			nc, _, err = prepareHelper(opts().Servers, natsOpts()...)
 			if err != nil {
@@ -135,7 +133,7 @@ func (c *ConsumerCheckCmd) consumerCheck(_ *cobra.Command, _ []string) error {
 			fmt.Printf("Connected in %.3fs\n", time.Since(start).Seconds())
 
 			if c.expected == 0 {
-				c.expected, err = serverdata.CurrentActiveServers(ctx, nc, domain, opts().Timeout, traceLogger())
+				c.expected, err = serverdata.CurrentActiveServers(ctx, nc, contextJSDomain(), opts().Timeout, traceLogger())
 				if err != nil {
 					return fmt.Errorf("failed to get current active servers: %s", err)
 				}
@@ -151,7 +149,7 @@ func (c *ConsumerCheckCmd) consumerCheck(_ *cobra.Command, _ []string) error {
 		start = time.Now()
 		responses, err = ds.Jsz(server.JszEventOptions{
 			JSzOptions:         server.JSzOptions{Streams: true, Consumer: true, RaftGroups: true},
-			EventFilterOptions: server.EventFilterOptions{Domain: domain},
+			EventFilterOptions: server.EventFilterOptions{Domain: contextJSDomain()},
 		})
 		if err != nil {
 			return err
