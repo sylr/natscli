@@ -50,7 +50,6 @@ type backupCmd struct {
 	inputFile         string
 	placementCluster  string
 	placementTags     []string
-	replicas          int64
 
 	subjects            []string
 	excludeSubjects     []string
@@ -200,15 +199,21 @@ func (c *backupCmd) accountBackupCommand(parent *cobra.Command, name string) *co
 }
 
 func (c *backupCmd) streamRestoreCommand(parent *cobra.Command, name string) *cobra.Command {
+	edit := &streamCmd{metadata: map[string]string{}}
 	cmd := addCommand(parent, name, "Restore a stream over the NATS network")
-	cmd.RunE = c.restoreStreamAction
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := newExistingDirValue(&c.source).Set(args[0]); err != nil {
+			return err
+		}
+		edit.setCreateFlagsState(cmd)
+
+		return c.restoreStream(c.source, edit)
+	}
 	cmdAddTags(cmd, "scope:user", "impact:rw")
 	addArg(cmd, "file", "The directory holding the backup to restore", true, "path")
 	negatableBoolVar(cmd, &c.showProgress, "progress", true, "Enables or disables progress reporting using a progress bar")
 	cmd.Flags().Var(newExistingFileValue(&c.inputFile), "config", "Load a different configuration when restoring the stream")
-	cmd.Flags().StringVar(&c.placementCluster, "cluster", "", "Place the stream in a specific cluster")
-	cmd.Flags().StringArrayVar(&c.placementTags, "tag", nil, "Place the stream on servers that has specific tags (pass multiple times)")
-	cmd.Flags().Int64Var(&c.replicas, "replicas", 0, "Override how many replicas of the data to create")
+	edit.configFlags(cmd, true)
 
 	return cmd
 }
@@ -227,8 +232,12 @@ func (c *backupCmd) accountRestoreCommand(parent *cobra.Command, name string) *c
 // deprecatedCommand hides cmd and warns that it moved to replacement whenever it runs
 func deprecatedCommand(cmd *cobra.Command, old string, replacement string) *cobra.Command {
 	cmd.Hidden = true
-	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
+	next := cmd.PreRunE
+	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "WARNING: %q is deprecated and will be removed in a future release, use %q instead\n\n", old, replacement)
+		if next != nil {
+			return next(cmd, args)
+		}
 		return nil
 	}
 
@@ -478,7 +487,7 @@ func (c *backupCmd) accountAction(_ *cobra.Command, args []string) error {
 	return nil
 }
 
-func (c *backupCmd) restoreStream(dir string) error {
+func (c *backupCmd) restoreStream(dir string, edit *streamCmd) error {
 	_, mgr, err := prepareHelper("", natsOpts()...)
 	fatalIfError(err, "setup failed")
 
@@ -487,8 +496,6 @@ func (c *backupCmd) restoreStream(dir string) error {
 	fatalIfError(err, "restore failed")
 	err = json.Unmarshal(bmj, &bm)
 	fatalIfError(err, "restore failed")
-
-	var cfg *api.StreamConfig
 
 	known, err := mgr.IsKnownStream(bm.Config.Name)
 	fatalIfError(err, "Could not check if the stream already exist")
@@ -527,8 +534,9 @@ func (c *backupCmd) restoreStream(dir string) error {
 		ropts = append(ropts, jsm.SnapshotDebug())
 	}
 
+	cfg := bm.Config
 	if c.inputFile != "" {
-		cfg, err = (&streamCmd{}).loadConfigFile(c.inputFile)
+		override, err := (&streamCmd{}).loadConfigFile(c.inputFile)
 		if err != nil {
 			return err
 		}
@@ -536,27 +544,29 @@ func (c *backupCmd) restoreStream(dir string) error {
 		// we need to confirm this new config has the same stream
 		// name as the snapshot else the server state can get confused
 		// see https://github.com/nats-io/nats-server/issues/2850
-		if bm.Config.Name != cfg.Name {
+		if bm.Config.Name != override.Name {
 			return fmt.Errorf("stream names may not be changed during restore")
 		}
-	} else {
-		cfg = &bm.Config
+		cfg = *override
 	}
 
-	if c.placementCluster != "" || len(c.placementTags) > 0 {
+	if edit != nil {
+		// Restore replaces placement as a whole.
+		if edit.placementCluster != "" || len(edit.placementTags) > 0 {
+			cfg.Placement = nil
+		}
+		cfg, err = edit.copyAndEditStream(cfg)
+		if err != nil {
+			return err
+		}
+	} else if c.placementCluster != "" || len(c.placementTags) > 0 {
 		cfg.Placement = &api.Placement{
 			Cluster: c.placementCluster,
 			Tags:    c.placementTags,
 		}
 	}
 
-	if c.replicas > 0 {
-		cfg.Replicas = int(c.replicas)
-	}
-
-	if cfg != nil {
-		ropts = append(ropts, jsm.RestoreConfiguration(*cfg))
-	}
+	ropts = append(ropts, jsm.RestoreConfiguration(cfg))
 
 	fmt.Printf("Starting restore of Stream %q from file %q\n\n", bm.Config.Name, dir)
 
@@ -578,14 +588,6 @@ func (c *backupCmd) restoreStream(dir string) error {
 	fatalIfError(err, "could not show stream")
 
 	return nil
-}
-
-func (c *backupCmd) restoreStreamAction(_ *cobra.Command, args []string) error {
-	if err := newExistingDirValue(&c.source).Set(args[0]); err != nil {
-		return err
-	}
-
-	return c.restoreStream(c.source)
 }
 
 func (c *backupCmd) restoreAccountAction(_ *cobra.Command, args []string) error {
@@ -617,7 +619,7 @@ func (c *backupCmd) restoreAccountAction(_ *cobra.Command, args []string) error 
 	}
 	fmt.Printf("Restoring backup of all %d streams in directory %q\n\n", len(de), c.source)
 	for _, d := range de {
-		err := c.restoreStream(filepath.Join(c.source, d.Name()))
+		err := c.restoreStream(filepath.Join(c.source, d.Name()), nil)
 		fatalIfError(err, "restore for %s failed", d.Name())
 	}
 	return nil

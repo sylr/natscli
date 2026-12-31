@@ -64,6 +64,7 @@ type streamCmd struct {
 	destination            string
 	subjects               []string
 	ack                    bool
+	ackSet                 bool
 	storage                string
 	maxMsgLimit            int64
 	maxMsgPerSubjectLimit  int64
@@ -73,6 +74,7 @@ type streamCmd struct {
 	maxMsgSizeString       string
 	maxMsgSize             int64
 	maxConsumers           int
+	maxConsumersSet        bool
 	reportSortConsumers    bool
 	reportSortMsgs         bool
 	reportSortName         bool
@@ -188,82 +190,88 @@ type streamStat struct {
 	APILevel  string
 }
 
+// configFlags registers the flags that describe a stream configuration. Actions using them
+// must call setCreateFlagsState before copyAndEditStream.
+func (c *streamCmd) configFlags(f *cobra.Command, edit bool) {
+	f.Flags().StringArrayVar(&c.subjects, "subjects", nil, "Subjects that are consumed by the stream")
+	f.Flags().StringVar(&c.description, "description", "", "Sets a contextual description for the stream")
+	if !edit {
+		f.Flags().Var(newEnumValue(&c.storage, "", "file", "f", "memory", "m"), "storage", "Storage backend to use (file, memory)")
+	}
+	f.Flags().Var(newEnumValue(&c.compression, "", "none", "s2"), "compression", "Compression algorithm to use (file storage only)")
+	f.Flags().Int64Var(&c.replicas, "replicas", 0, "When clustered, how many replicas of the data to create")
+	f.Flags().StringArrayVar(&c.placementTags, "tag", nil, "Place the stream on servers that has specific tags (pass multiple times)")
+	f.Flags().StringArrayVar(&c.placementTags, "tags", nil, "Backward compatibility only, use --tag")
+	_ = f.Flags().MarkHidden("tags")
+	f.Flags().StringVar(&c.placementCluster, "cluster", "", "Place the stream on a specific cluster")
+	negatableBoolVar(f, &c.ack, "ack", true, "Acknowledge publishes")
+	f.Flags().Var(newEnumValue(&c.retentionPolicyS, "", "limits", "interest", "workq", "work"), "retention", "Defines a retention policy (limits, interest, work)")
+	f.Flags().Var(newEnumValue(&c.discardPolicy, "", "new", "old"), "discard", "Defines the discard policy (new, old)")
+	negatableBoolVar(f, &c.discardPerSubj, "discard-per-subject", false, "Sets the 'new' discard policy and applies it to every subject in the stream")
+	if !edit {
+		f.Flags().Uint64Var(&c.firstSeq, "first-sequence", 0, "Sets the starting sequence")
+	}
+	f.Flags().StringVar(&c.maxAgeLimit, "max-age", "", "Maximum age of messages to keep")
+	f.Flags().StringVar(&c.maxBytesLimitString, "max-bytes", "", "Maximum bytes to keep")
+	flagPlaceholder(f, "max-bytes", "BYTES")
+	f.Flags().IntVar(&c.maxConsumers, "max-consumers", -1, "Maximum number of consumers to allow")
+	f.Flags().StringVar(&c.maxMsgSizeString, "max-msg-size", "", "Maximum size any 1 message may be")
+	flagPlaceholder(f, "max-msg-size", "BYTES")
+	f.Flags().Int64Var(&c.maxMsgLimit, "max-msgs", 0, "Maximum amount of messages to keep")
+	f.Flags().Int64Var(&c.maxMsgPerSubjectLimit, "max-msgs-per-subject", 0, "Maximum amount of messages to keep per subject")
+	f.Flags().StringVar(&c.dupeWindow, "dupe-window", "", "Duration of the duplicate message tracking window")
+	f.Flags().StringVar(&c.mirror, "mirror", "", "Completely mirror another stream")
+	if edit {
+		f.Flags().BoolVar(&c.noMirror, "no-mirror", false, "Removes current mirror configuration")
+	}
+	f.Flags().StringArrayVar(&c.sources, "source", nil, "Source data from other streams, merging into this one")
+	flagPlaceholder(f, "source", "STREAM")
+	negatableBoolVar(f, &c.allowAtomicBatch, "allow-batch", false, "Allow atomic batch publishing")
+	negatableBoolVar(f, &c.allowFastBatch, "allow-fast", false, "Allow fast batch publishing")
+	f.Flags().BoolVar(&c.allowCounter, "allow-counter", false, "Configures the stream as a distributed counter")
+	negatableBoolVar(f, &c.allowRollup, "allow-rollup", false, "Allows roll-ups to be done by publishing messages with special headers")
+	negatableBoolVar(f, &c.denyDelete, "deny-delete", false, "Deny messages from being deleted via the API")
+	negatableBoolVar(f, &c.denyPurge, "deny-purge", false, "Deny entire stream or subject purges via the API")
+	negatableBoolVar(f, &c.allowDirect, "allow-direct", true, "Allows fast, direct, access to stream data via the direct get API")
+	negatableBoolVar(f, &c.allowMirrorDirect, "allow-mirror-direct", false, "Allows fast, direct, access to stream data via the direct get API on mirrors")
+	f.Flags().BoolVar(&c.allowMsgTTL, "allow-msg-ttl", false, "Allows per-message TTL handling")
+	negatableBoolVar(f, &c.allowSchedules, "allow-schedules", false, "Allows message schedules")
+	f.Flags().DurationVar(&c.subjectDeleteMarkerTTL, "subject-del-markers-ttl", 0, "How long delete markers should persist in the stream")
+	flagPlaceholder(f, "subject-del-markers-ttl", "DURATION")
+	f.Flags().StringVar(&c.subjectTransformSource, "transform-source", "", "Stream subject transform source")
+	flagPlaceholder(f, "transform-source", "SOURCE")
+	f.Flags().StringVar(&c.subjectTransformDest, "transform-destination", "", "Stream subject transform destination")
+	flagPlaceholder(f, "transform-destination", "DEST")
+	if edit {
+		f.Flags().BoolVar(&c.noSubjectTransform, "no-transform", false, "Removes current subject transform configuration")
+	}
+	f.Flags().Var(newStringMapValue(&c.metadata), "metadata", "Adds metadata to the stream")
+	flagPlaceholder(f, "metadata", "META")
+	f.Flags().StringVar(&c.repubSource, "republish-source", "", "Republish messages to --republish-destination")
+	flagPlaceholder(f, "republish-source", "SOURCE")
+	f.Flags().StringVar(&c.repubDest, "republish-destination", "", "Republish destination for messages in --republish-source")
+	flagPlaceholder(f, "republish-destination", "DEST")
+	f.Flags().BoolVar(&c.repubHeadersOnly, "republish-headers", false, "Republish only message headers, no bodies")
+	if edit {
+		f.Flags().BoolVar(&c.noRepub, "no-republish", false, "Removes current republish configuration")
+	}
+	if !edit {
+		f.Flags().DurationVar(&c.limitInactiveThreshold, "limit-consumer-inactive", 0, "The maximum Consumer inactive threshold the stream allows")
+		flagPlaceholder(f, "limit-consumer-inactive", "THRESHOLD")
+		f.Flags().IntVar(&c.limitMaxAckPending, "limit-consumer-max-pending", 0, "The maximum Consumer Ack Pending the stream Allows")
+		flagPlaceholder(f, "limit-consumer-max-pending", "PENDING")
+		f.Flags().Var(newEnumValue(&c.persistMode, "", "default", "async"), "persist-mode", "Configures the persistence mode")
+	}
+
+	f.PreRunE = c.parseLimitStrings
+}
+
 func configureStreamCommand(app commandHost) {
 	c := &streamCmd{msgID: -1, metadata: map[string]string{}}
 
 	addCreateFlags := func(f *cobra.Command, edit bool) {
-		f.Flags().StringArrayVar(&c.subjects, "subjects", nil, "Subjects that are consumed by the stream")
-		f.Flags().StringVar(&c.description, "description", "", "Sets a contextual description for the stream")
-		if !edit {
-			f.Flags().Var(newEnumValue(&c.storage, "", "file", "f", "memory", "m"), "storage", "Storage backend to use (file, memory)")
-		}
-		f.Flags().Var(newEnumValue(&c.compression, "", "none", "s2"), "compression", "Compression algorithm to use (file storage only)")
-		f.Flags().Int64Var(&c.replicas, "replicas", 0, "When clustered, how many replicas of the data to create")
-		f.Flags().StringArrayVar(&c.placementTags, "tag", nil, "Place the stream on servers that has specific tags (pass multiple times)")
-		f.Flags().StringArrayVar(&c.placementTags, "tags", nil, "Backward compatibility only, use --tag")
-		_ = f.Flags().MarkHidden("tags")
-		f.Flags().StringVar(&c.placementCluster, "cluster", "", "Place the stream on a specific cluster")
-		f.Flags().BoolVar(&c.ack, "ack", true, "Acknowledge publishes")
-		f.Flags().Var(newEnumValue(&c.retentionPolicyS, "", "limits", "interest", "workq", "work"), "retention", "Defines a retention policy (limits, interest, work)")
-		f.Flags().Var(newEnumValue(&c.discardPolicy, "", "new", "old"), "discard", "Defines the discard policy (new, old)")
-		negatableBoolVar(f, &c.discardPerSubj, "discard-per-subject", false, "Sets the 'new' discard policy and applies it to every subject in the stream")
-		if !edit {
-			f.Flags().Uint64Var(&c.firstSeq, "first-sequence", 0, "Sets the starting sequence")
-		}
-		f.Flags().StringVar(&c.maxAgeLimit, "max-age", "", "Maximum age of messages to keep")
-		f.Flags().StringVar(&c.maxBytesLimitString, "max-bytes", "", "Maximum bytes to keep")
-		flagPlaceholder(f, "max-bytes", "BYTES")
-		f.Flags().IntVar(&c.maxConsumers, "max-consumers", -1, "Maximum number of consumers to allow")
-		f.Flags().StringVar(&c.maxMsgSizeString, "max-msg-size", "", "Maximum size any 1 message may be")
-		flagPlaceholder(f, "max-msg-size", "BYTES")
-		f.Flags().Int64Var(&c.maxMsgLimit, "max-msgs", 0, "Maximum amount of messages to keep")
-		f.Flags().Int64Var(&c.maxMsgPerSubjectLimit, "max-msgs-per-subject", 0, "Maximum amount of messages to keep per subject")
-		f.Flags().StringVar(&c.dupeWindow, "dupe-window", "", "Duration of the duplicate message tracking window")
-		f.Flags().StringVar(&c.mirror, "mirror", "", "Completely mirror another stream")
-		if edit {
-			f.Flags().BoolVar(&c.noMirror, "no-mirror", false, "Removes current mirror configuration")
-		}
-		f.Flags().StringArrayVar(&c.sources, "source", nil, "Source data from other streams, merging into this one")
-		flagPlaceholder(f, "source", "STREAM")
-		negatableBoolVar(f, &c.allowAtomicBatch, "allow-batch", false, "Allow atomic batch publishing")
-		negatableBoolVar(f, &c.allowFastBatch, "allow-fast", false, "Allow fast batch publishing")
-		f.Flags().BoolVar(&c.allowCounter, "allow-counter", false, "Configures the stream as a distributed counter")
-		negatableBoolVar(f, &c.allowRollup, "allow-rollup", false, "Allows roll-ups to be done by publishing messages with special headers")
-		negatableBoolVar(f, &c.denyDelete, "deny-delete", false, "Deny messages from being deleted via the API")
-		negatableBoolVar(f, &c.denyPurge, "deny-purge", false, "Deny entire stream or subject purges via the API")
-		negatableBoolVar(f, &c.allowDirect, "allow-direct", true, "Allows fast, direct, access to stream data via the direct get API")
-		negatableBoolVar(f, &c.allowMirrorDirect, "allow-mirror-direct", false, "Allows fast, direct, access to stream data via the direct get API on mirrors")
-		f.Flags().BoolVar(&c.allowMsgTTL, "allow-msg-ttl", false, "Allows per-message TTL handling")
-		negatableBoolVar(f, &c.allowSchedules, "allow-schedules", false, "Allows message schedules")
-		f.Flags().DurationVar(&c.subjectDeleteMarkerTTL, "subject-del-markers-ttl", 0, "How long delete markers should persist in the stream")
-		flagPlaceholder(f, "subject-del-markers-ttl", "DURATION")
-		f.Flags().StringVar(&c.subjectTransformSource, "transform-source", "", "Stream subject transform source")
-		flagPlaceholder(f, "transform-source", "SOURCE")
-		f.Flags().StringVar(&c.subjectTransformDest, "transform-destination", "", "Stream subject transform destination")
-		flagPlaceholder(f, "transform-destination", "DEST")
-		if edit {
-			f.Flags().BoolVar(&c.noSubjectTransform, "no-transform", false, "Removes current subject transform configuration")
-		}
-		f.Flags().Var(newStringMapValue(&c.metadata), "metadata", "Adds metadata to the stream")
-		flagPlaceholder(f, "metadata", "META")
-		f.Flags().StringVar(&c.repubSource, "republish-source", "", "Republish messages to --republish-destination")
-		flagPlaceholder(f, "republish-source", "SOURCE")
-		f.Flags().StringVar(&c.repubDest, "republish-destination", "", "Republish destination for messages in --republish-source")
-		flagPlaceholder(f, "republish-destination", "DEST")
-		f.Flags().BoolVar(&c.repubHeadersOnly, "republish-headers", false, "Republish only message headers, no bodies")
-		if edit {
-			f.Flags().BoolVar(&c.noRepub, "no-republish", false, "Removes current republish configuration")
-		}
-		if !edit {
-			f.Flags().DurationVar(&c.limitInactiveThreshold, "limit-consumer-inactive", 0, "The maximum Consumer inactive threshold the stream allows")
-			flagPlaceholder(f, "limit-consumer-inactive", "THRESHOLD")
-			f.Flags().IntVar(&c.limitMaxAckPending, "limit-consumer-max-pending", 0, "The maximum Consumer Ack Pending the stream Allows")
-			flagPlaceholder(f, "limit-consumer-max-pending", "PENDING")
-			f.Flags().Var(newEnumValue(&c.persistMode, "", "default", "async"), "persist-mode", "Configures the persistence mode")
-		}
+		c.configFlags(f, edit)
 		f.Flags().BoolVarP(&c.json, "json", "j", false, "Produce JSON output")
-
-		f.PreRunE = c.parseLimitStrings
 	}
 
 	str := addCommand(app, "stream", "JetStream stream management")
@@ -867,8 +875,10 @@ func (c *streamCmd) parseLimitStrings(_ *cobra.Command, _ []string) (err error) 
 }
 
 // setCreateFlagsState populates the IsSetByUser tracking booleans for the flags
-// registered by addCreateFlags, based on whether the user provided them.
+// registered by configFlags, based on whether the user provided them.
 func (c *streamCmd) setCreateFlagsState(cmd *cobra.Command) {
+	c.ackSet = cmd.Flags().Changed("ack")
+	c.maxConsumersSet = cmd.Flags().Changed("max-consumers")
 	c.compressionSet = cmd.Flags().Changed("compression")
 	c.placementTagsSet = cmd.Flags().Changed("tag") || cmd.Flags().Changed("tags")
 	c.placementClusterSet = cmd.Flags().Changed("cluster")
@@ -1799,7 +1809,9 @@ func (c *streamCmd) copyAndEditStream(cfg api.StreamConfig) (api.StreamConfig, e
 
 	c.checkRepubTransform()
 
-	cfg.NoAck = !c.ack
+	if c.ackSet {
+		cfg.NoAck = !c.ack
+	}
 
 	if c.discardPolicy != "" {
 		cfg.Discard = c.discardPolicyFromString()
@@ -1840,7 +1852,7 @@ func (c *streamCmd) copyAndEditStream(cfg api.StreamConfig) (api.StreamConfig, e
 		cfg.MaxMsgSize = int32(c.maxMsgSize)
 	}
 
-	if c.maxConsumers != -1 {
+	if c.maxConsumersSet {
 		cfg.MaxConsumers = c.maxConsumers
 	}
 
