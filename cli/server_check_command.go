@@ -49,6 +49,10 @@ type SrvCheckCmd struct {
 	subjectsWarnIsSet        bool
 	subjectsCrit             int
 	subjectsCritIsSet        bool
+	lastMsgWarn              time.Duration
+	lastMsgWarnIsSet         bool
+	lastMsgCrit              time.Duration
+	lastMsgCritIsSet         bool
 
 	consumerName                        string
 	consumerAckOutstandingCritical      int
@@ -187,6 +191,10 @@ When set these settings will be used, but can be overridden using --lag-critical
 	flagPlaceholder(stream, "subjects-warn", "SUBJECTS")
 	stream.Flags().IntVar(&c.subjectsCrit, "subjects-critical", 0, "Warning threshold for subjects in the stream")
 	flagPlaceholder(stream, "subjects-critical", "SUBJECTS")
+	stream.Flags().DurationVar(&c.lastMsgWarn, "last-msg-warn", 0, "Warn if the stream has not received a message for this long")
+	flagPlaceholder(stream, "last-msg-warn", "DURATION")
+	stream.Flags().DurationVar(&c.lastMsgCrit, "last-msg-critical", 0, "Critical if the stream has not received a message for this long")
+	flagPlaceholder(stream, "last-msg-critical", "DURATION")
 
 	consumer := addCommand(check, "consumer", "Checks the health of a consumer")
 	consumer.RunE = c.checkConsumer
@@ -551,6 +559,8 @@ func (c *SrvCheckCmd) checkStream(cmd *cobra.Command, _ []string) error {
 	c.streamMessagesCritIsSet = cmd.Flags().Changed("msgs-critical")
 	c.subjectsWarnIsSet = cmd.Flags().Changed("subjects-warn")
 	c.subjectsCritIsSet = cmd.Flags().Changed("subjects-critical")
+	c.lastMsgWarnIsSet = cmd.Flags().Changed("last-msg-warn")
+	c.lastMsgCritIsSet = cmd.Flags().Changed("last-msg-critical")
 
 	check := &monitor.Result{Name: c.sourcesStream, Check: "stream", OutFile: checkRenderOutFile, NameSpace: opts().PrometheusNamespace, RenderFormat: checkRenderFormat, Trace: opts().Trace}
 	defer check.GenericExit()
@@ -591,6 +601,12 @@ func (c *SrvCheckCmd) checkStream(cmd *cobra.Command, _ []string) error {
 	}
 	if c.subjectsCritIsSet {
 		checkOpts.SubjectsCrit = c.subjectsCrit
+	}
+	if c.lastMsgWarnIsSet {
+		checkOpts.LastMessageWarn = c.lastMsgWarn.Seconds()
+	}
+	if c.lastMsgCritIsSet {
+		checkOpts.LastMessageCrit = c.lastMsgCrit.Seconds()
 	}
 
 	logger := api.NewDiscardLogger()
